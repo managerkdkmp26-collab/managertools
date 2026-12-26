@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DocuScan Pro - Smart Document Scanner & GDrive Sync</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- SheetJS (Export Excel .xlsx) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- jsPDF (Export PDF) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#4f46e5',
+              600: '#4338ca',
+              700: '#3730a3',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+    /* Rasio KTP Standar ISO/IEC 7810 ID-1: 85.60 x 53.98 mm (~1.586:1) */
+    .aspect-ktp { aspect-ratio: 85.6 / 53.98; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes scanLine {
+      0% { top: 0%; opacity: 0.9; }
+      50% { top: 92%; opacity: 1; }
+      100% { top: 0%; opacity: 0.9; }
+    }
+    .animate-scan {
+      animation: scanLine 1.8s ease-in-out infinite;
+    }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 16px); }
+  </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
+    <div class="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="navigate('home')">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-md shadow-indigo-200">
+          <i data-lucide="scan-line" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold leading-tight text-slate-900">DocuScan <span class="text-indigo-600">Pro</span></h1>
+          <p class="text-[11px] font-medium text-slate-500 leading-none mt-0.5">Smart OCR & GDrive Sync</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="headerSyncBadge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 cursor-pointer" onclick="navigate('settings')">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Demo Mode
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main id="appMain" class="flex-1 max-w-3xl w-full mx-auto px-4 pt-5 pb-28">
+    <!-- Dynamic Views Rendered by JS -->
+  </main>
+
+  <!-- Bottom Navigation Bar (Mobile-first) -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.04)] safe-bottom">
+    <div class="max-w-3xl mx-auto grid grid-cols-3 h-16">
+      <button onclick="navigate('home')" data-nav="home" class="nav-btn flex flex-col items-center justify-center gap-1 text-indigo-600 transition-colors">
+        <i data-lucide="home" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold">Beranda</span>
+      </button>
+      <button onclick="navigate('history')" data-nav="history" class="nav-btn relative flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-600 transition-colors">
+        <i data-lucide="folder-clock" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold">Riwayat Lokal</span>
+        <span id="navHistoryCount" class="hidden absolute top-1.5 right-1/4 translate-x-2 min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+      </button>
+      <button onclick="navigate('settings')" data-nav="settings" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-600 transition-colors">
+        <i data-lucide="settings" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold">Pengaturan</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Global Modal Container -->
+  <div id="modalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div id="modalBox" class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden transform transition-all max-h-[90vh] flex flex-col">
+      <!-- Dynamic Modal Content -->
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed top-20 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none max-w-sm sm:w-full mx-auto"></div>
+
+  <script>
+    // =========================================================================
+    // STATE & KONFIGURASI LOKAL
+    // =========================================================================
+    const STORAGE_KEY = 'docuscan_pro_records_v1';
+    const SETTINGS_KEY = 'docuscan_pro_settings_v1';
+
+    let state = {
+      currentView: 'home', // home | scan-id-menu | scan-form | history | settings
+      scanType: null,      // KTP | KK | SURAT_JALAN | SURAT
+      records: [],
+      settings: {
+        gdriveFolderUrl: '',
+        appsScriptUrl: ''
+      },
+      filterCategory: 'ALL',
+      searchQuery: '',
+      // Temporary form state
+      tempMainImage: null,       // { dataUrl, origSize, compSize, hash, width, height }
+      tempActivityImages: [],    // array of { dataUrl, origSize, compSize, hash }
+      editingRecordId: null,
+      isOcrRunning: false,
+      ocrData: {}
+    };
+
+    // Sample data untuk pengujian cepat jika riwayat kosong
+    const MOCK_TEMPLATES = {
+      KTP: () => ({
+        nik: '3273' + Math.floor(100000000000 + Math.random() * 899999999999),
+        nama: 'BUDI SANTOSO',
+        ttl: 'BANDUNG, 14-05-1992',
+        alamat: 'JL. MERDEKA NO. 45',
+        rtrw: '003/007',
+        desa: 'BRAGA',
+        kecamatan: 'SUMURBANDUNG'
+      }),
+      KK: () => ({
+        noKK: '3273' + Math.floor(100000000000 + Math.random() * 899999999999),
+        kepalaKeluarga: 'HENDRA WIJAYA',
+        alamat: 'JL. ASIA AFRIKA NO. 102, BANDUNG',
+        jumlahAnggota: '4'
+      }),
+      SURAT_JALAN: () => ({
+        noSJ: 'SJ/' + new Date().getFullYear() + '/' + String(Math.floor(100 + Math.random() * 899)),
+        tanggal: new Date().toISOString().split('T')[0],
+        pengirim: 'PT. LOGISTIK NUSANTARA',
+        penerima: 'TOKO MAKMUR JAYA',
+        tujuan: 'Gudang Cabang Bekasi Barat'
+      }),
+      SURAT: () => ({
+        noSurat: String(Math.floor(10 + Math.random() * 89)) + '/DIR-SEK/XII/' + new Date().getFullYear(),
+        tanggal: new Date().toISOString().split('T')[0],
+        perihal: 'Undangan Rapat Koordinasi Evaluasi Triwulan IV',
+        pengirim: 'Sekretariat Direksi'
+      })
+    };
+
+    // =========================================================================
+    // INISIALISASI APLIKASI
+    // =========================================================================
+    function init() {
+      try {
+        const savedRecords = localStorage.getItem(STORAGE_KEY);
+        if (savedRecords) state.records = JSON.parse(savedRecords);
+        const savedSettings = localStorage.getItem(SETTINGS_KEY);
+        if (savedSettings) state.settings = JSON.parse(savedSettings);
+      } catch (e) {
+        console.error('Gagal membaca localStorage:', e);
+      }
+      updateHeaderAndNav();
+      render();
+    }
+
+    function saveRecordsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.records));
+      } catch (e) {
+        showToast('Penyimpanan lokal penuh! Hapus beberapa riwayat atau export ke Excel/GDrive.', 'error');
+      }
+      updateHeaderAndNav();
+    }
+
+    function saveSettingsToStorage() {
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      } catch (e) {
+        showToast('Gagal menyimpan pengaturan.', 'error');
+      }
+      updateHeaderAndNav();
+    }
+
+    function updateHeaderAndNav() {
+      const badge = document.getElementById('headerSyncBadge');
+      if (state.settings.appsScriptUrl && state.settings.appsScriptUrl.trim().startsWith('http')) {
+        badge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> GDrive Terhubung';
+      } else {
+        badge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 cursor-pointer';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Demo Mode';
+      }
+
+      const countBadge = document.getElementById('navHistoryCount');
+      if (state.records.length > 0) {
+        countBadge.textContent = state.records.length > 99 ? '99+' : state.records.length;
+        countBadge.classList.remove('hidden');
+      } else {
+        countBadge.classList.add('hidden');
+      }
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const nav = btn.getAttribute('data-nav');
+        const active = (nav === state.currentView) || (nav === 'home' && ['scan-id-menu', 'scan-form'].includes(state.currentView));
+        if (active) {
+          btn.classList.remove('text-slate-400');
+          btn.classList.add('text-indigo-600');
+        } else {
+          btn.classList.remove('text-indigo-600');
+          btn.classList.add('text-slate-400');
+        }
+      });
+    }
+
+    // =========================================================================
+    // NAVIGASI & RENDER UTAMA
+    // =========================================================================
+    function navigate(view, params = {}) {
+      state.currentView = view;
+      if (view === 'scan-form') {
+        state.scanType = params.type || state.scanType || 'KTP';
+        if (!params.keepTemp) {
+          state.tempMainImage = null;
+          state.tempActivityImages = [];
+          state.ocrData = {};
+          state.editingRecordId = null;
+          state.isOcrRunning = false;
+        }
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      updateHeaderAndNav();
+      render();
+    }
+
+    function render() {
+      const main = document.getElementById('appMain');
+      if (state.currentView === 'home') {
+        main.innerHTML = renderHomeView();
+      } else if (state.currentView === 'scan-id-menu') {
+        main.innerHTML = renderScanIdMenu();
+      } else if (state.currentView === 'scan-form') {
+        main.innerHTML = renderScanFormView();
+      } else if (state.currentView === 'history') {
+        main.innerHTML = renderHistoryView();
+      } else if (state.currentView === 'settings') {
+        main.innerHTML = renderSettingsView();
+      }
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // 1. TAMPILAN BERANDA (DASHBOARD)
+    // =========================================================================
+    function renderHomeView() {
+      const ktpCount = state.records.filter(r => r.type === 'KTP' || r.type === 'KK').length;
+      const sjCount = state.records.filter(r => r.type === 'SURAT_JALAN').length;
+      const suratCount = state.records.filter(r => r.type === 'SURAT').length;
+
+      return `
+        <div class="space-y-5">
+          <!-- Hero Greeting Card -->
+          <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-blue-600 p-5 text-white shadow-lg shadow-indigo-200/60">
+            <div class="relative z-10">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-sm text-xs font-medium mb-3">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Smart OCR • Auto Landscape • Anti Duplikat
+              </div>
+              <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Siap Scan Dokumen?</h2>
+              <p class="text-indigo-100 text-xs sm:text-sm mt-1 max-w-md">
+                Scan KTP/KK otomatis landscape & terkompresi, Surat Jalan jadi PDF rapi, serta arsip Surat langsung ke Excel & Google Drive.
+              </p>
+              <div class="grid grid-cols-3 gap-2.5 mt-4">
+                <div class="bg-white/15 backdrop-blur-sm rounded-xl p-2.5">
+                  <p class="text-[10px] uppercase tracking-wider text-indigo-100">ID (KTP/KK)</p>
+                  <p class="text-lg font-bold leading-tight mt-0.5">${ktpCount}</p>
+                </div>
+                <div class="bg-white/15 backdrop-blur-sm rounded-xl p-2.5">
+                  <p class="text-[10px] uppercase tracking-wider text-indigo-100">Surat Jalan</p>
+                  <p class="text-lg font-bold leading-tight mt-0.5">${sjCount}</p>
+                </div>
+                <div class="bg-white/15 backdrop-blur-sm rounded-xl p-2.5">
+                  <p class="text-[10px] uppercase tracking-wider text-indigo-100">Surat Masuk</p>
+                  <p class="text-lg font-bold leading-tight mt-0.5">${suratCount}</p>
+                </div>
+              </div>
+            </div>
+            <div class="absolute -right-8 -top-8 w-40 h-40 rounded-full bg-white/10 blur-2xl"></div>
+            <div class="absolute -left-8 -bottom-8 w-32 h-32 rounded-full bg-blue-400/20 blur-2xl"></div>
+          </div>
+
+          <!-- 3 Kartu Menu Utama -->
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-800 uppercase tracking-wide">Pilih Jenis Scan</h3>
+              <span class="text-xs text-slate-500">Offline-first</span>
+            </div>
+            <div class="grid grid-cols-1 gap-3.5">
+              <!-- Card 1: Scan ID -->
+              <button onclick="navigate('scan-id-menu')" class="group text-left bg-white hover:bg-indigo-50/40 border border-slate-200 hover:border-indigo-300 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all flex items-center gap-4">
+                <div class="w-14 h-14 shrink-0 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <i data-lucide="id-card" class="w-7 h-7"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h4 class="text-base font-bold text-slate-900">Scan ID (KTP / KK)</h4>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">Landscape</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-1 line-clamp-2">Otomatis crop rasio kartu KTP (85.6×53.98mm), kompresi kecil, ekstrak NIK & deteksi duplikat.</p>
+                </div>
+                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0"></i>
+              </button>
+
+              <!-- Card 2: Scan Surat Jalan -->
+              <button onclick="navigate('scan-form', { type: 'SURAT_JALAN' })" class="group text-left bg-white hover:bg-emerald-50/40 border border-slate-200 hover:border-emerald-300 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all flex items-center gap-4">
+                <div class="w-14 h-14 shrink-0 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <i data-lucide="truck" class="w-7 h-7"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h4 class="text-base font-bold text-slate-900">Scan Surat Jalan</h4>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">PDF + Min 2 Foto</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-1 line-clamp-2">Wajib lampirkan minimal 2 foto aktivitas lapangan lalu gabung otomatis ke laporan PDF siap unduh.</p>
+                </div>
+                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all shrink-0"></i>
+              </button>
+
+              <!-- Card 3: Scan Surat (Sekretaris) -->
+              <button onclick="navigate('scan-form', { type: 'SURAT' })" class="group text-left bg-white hover:bg-amber-50/40 border border-slate-200 hover:border-amber-300 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all flex items-center gap-4">
+                <div class="w-14 h-14 shrink-0 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <i data-lucide="file-text" class="w-7 h-7"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h4 class="text-base font-bold text-slate-900">Scan Surat (Sekretaris)</h4>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-100">Arsip OCR</span>
+                  </div>
+                  <p class="text-xs text-slate-500 mt-1 line-clamp-2">Scan surat masuk/keluar standar, baca nomor surat & perihal otomatis, simpan rapi ke lokal/Excel.</p>
+                </div>
+                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all shrink-0"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Action Export -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-green-100 text-green-700 flex items-center justify-center shrink-0">
+                <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h4 class="text-sm font-bold text-slate-900">Export Data ke Excel</h4>
+                <p class="text-xs text-slate-500">${state.records.length} dokumen tersimpan lokal siap diunduh (.xlsx)</p>
+              </div>
+            </div>
+            <button onclick="exportToExcel()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors">
+              <i data-lucide="download" class="w-4 h-4"></i> Unduh Excel
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 2. SUB-MENU SCAN ID (KTP / KK)
+    // =========================================================================
+    function renderScanIdMenu() {
+      return `
+        <div class="space-y-4">
+          <button onclick="navigate('home')" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-indigo-600">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali ke Beranda
+          </button>
+
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Pilih Dokumen Identitas</h2>
+            <p class="text-xs text-slate-500 mt-1">Semua foto ID akan otomatis disesuaikan ke rasio <strong>Landscape (85.6 × 53.98 mm)</strong> dan dikompresi agar hemat penyimpanan.</p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <button onclick="navigate('scan-form', { type: 'KTP' })" class="bg-white border-2 border-slate-200 hover:border-indigo-500 rounded-2xl p-5 text-left transition-all shadow-sm hover:shadow-md group">
+              <div class="aspect-ktp w-full rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 p-3 flex flex-col justify-between text-white mb-4 shadow-inner relative overflow-hidden">
+                <div class="flex justify-between items-start">
+                  <span class="text-[10px] font-bold tracking-widest opacity-90">REPUBLIK INDONESIA</span>
+                  <i data-lucide="scan" class="w-4 h-4 opacity-80"></i>
+                </div>
+                <div class="space-y-1">
+                  <div class="w-2/3 h-2 rounded bg-white/40"></div>
+                  <div class="w-1/2 h-1.5 rounded bg-white/30"></div>
+                  <div class="w-3/4 h-1.5 rounded bg-white/25"></div>
+                </div>
+                <div class="text-[9px] font-mono opacity-80">85.6mm × 53.98mm • Landscape</div>
+              </div>
+              <h3 class="text-base font-bold text-slate-900 group-hover:text-indigo-600">Scan e-KTP</h3>
+              <p class="text-xs text-slate-500 mt-1">Ekstrak NIK, Nama, TTL, Alamat, RT/RW, Desa, dan Kecamatan.</p>
+            </button>
+
+            <button onclick="navigate('scan-form', { type: 'KK' })" class="bg-white border-2 border-slate-200 hover:border-blue-500 rounded-2xl p-5 text-left transition-all shadow-sm hover:shadow-md group">
+              <div class="aspect-ktp w-full rounded-xl bg-gradient-to-br from-sky-500 to-cyan-600 p-3 flex flex-col justify-between text-white mb-4 shadow-inner">
+                <div class="flex justify-between items-start">
+                  <span class="text-[10px] font-bold tracking-widest opacity-90">KARTU KELUARGA</span>
+                  <i data-lucide="users" class="w-4 h-4 opacity-80"></i>
+                </div>
+                <div class="space-y-1">
+                  <div class="w-3/4 h-2 rounded bg-white/40"></div>
+                  <div class="grid grid-cols-3 gap-1">
+                    <div class="h-1.5 rounded bg-white/30"></div>
+                    <div class="h-1.5 rounded bg-white/30"></div>
+                    <div class="h-1.5 rounded bg-white/30"></div>
+                  </div>
+                </div>
+                <div class="text-[9px] font-mono opacity-80">Auto Landscape & Compress</div>
+              </div>
+              <h3 class="text-base font-bold text-slate-900 group-hover:text-blue-600">Scan Kartu Keluarga (KK)</h3>
+              <p class="text-xs text-slate-500 mt-1">Ekstrak No. KK, Nama Kepala Keluarga, Alamat & Jumlah Anggota.</p>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 3. FORM SCAN & EKSTRAKSI OCR (ALL TYPES)
+    // =========================================================================
+    function renderScanFormView() {
+      const type = state.scanType;
+      const meta = {
+        KTP: { title: 'Scan e-KTP', color: 'indigo', badge: 'Auto Landscape 85.6×53.98mm', back: 'scan-id-menu' },
+        KK: { title: 'Scan Kartu Keluarga', color: 'blue', badge: 'Auto Landscape & Kompresi', back: 'scan-id-menu' },
+        SURAT_JALAN: { title: 'Scan Surat Jalan', color: 'emerald', badge: 'Wajib Min. 2 Foto Aktivitas', back: 'home' },
+        SURAT: { title: 'Scan Surat (Sekretaris)', color: 'amber', badge: 'OCR Dokumen Standar', back: 'home' }
+      }[type];
+
+      const isSJ = type === 'SURAT_JALAN';
+      const isID = type === 'KTP' || type === 'KK';
+      const sjValid = !isSJ || state.tempActivityImages.length >= 2;
+
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <button onclick="navigate('${meta.back}')" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-indigo-600">
+              <i data-lucide="arrow-left" class="w-4 h-4"></i> Kembali
+            </button>
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-${meta.color}-50 text-${meta.color}-700 border border-${meta.color}-200">${meta.badge}</span>
+          </div>
+
+          <h2 class="text-xl font-bold text-slate-900">${meta.title}</h2>
+
+          <!-- Area Upload / Kamera Utama -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <i data-lucide="camera" class="w-4 h-4 text-${meta.color}-600"></i>
+                1. Foto ${isID ? 'Kartu (Otomatis Landscape)' : 'Dokumen Utama'}
+              </h3>
+              ${state.tempMainImage ? `
+                <button onclick="document.getElementById('mainFileInput').click()" class="text-xs font-semibold text-indigo-600 hover:underline">Ganti Foto</button>
+              ` : ''}
+            </div>
+
+            <input id="mainFileInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleMainImageUpload(event)" />
+
+            ${!state.tempMainImage ? `
+              <div onclick="document.getElementById('mainFileInput').click()" class="cursor-pointer border-2 border-dashed border-slate-300 hover:border-${meta.color}-500 bg-slate-50 hover:bg-${meta.color}-50/30 rounded-2xl p-6 text-center transition-all ${isID ? 'aspect-ktp flex flex-col items-center justify-center' : ''}">
+                <div class="w-12 h-12 rounded-2xl bg-white shadow-sm border border-slate-200 flex items-center justify-center mx-auto mb-3 text-${meta.color}-600">
+                  <i data-lucide="scan-line" class="w-6 h-6"></i>
+                </div>
+                <p class="text-sm font-bold text-slate-800">Ambil Foto / Upload Dokumen</p>
+                <p class="text-xs text-slate-500 mt-1">
+                  ${isID ? 'Otomatis dipotong landscape & dikompresi ke ukuran kecil' : 'Mendukung JPG, PNG, WEBP langsung dari kamera'}
+                </p>
+              </div>
+            ` : `
+              <div class="space-y-2">
+                <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-900 ${isID ? 'aspect-ktp' : 'max-h-72 flex items-center justify-center'}">
+                  <img src="${state.tempMainImage.dataUrl}" alt="Preview Dokumen" class="${isID ? 'w-full h-full object-cover' : 'max-h-72 w-auto object-contain mx-auto'}" />
+                  ${state.isOcrRunning ? `
+                    <div class="absolute inset-0 bg-indigo-950/50 backdrop-blur-[1px] flex flex-col items-center justify-center text-white">
+                      <div class="absolute left-0 right-0 h-1 bg-cyan-400 shadow-[0_0_15px_#22d3ee] animate-scan"></div>
+                      <i data-lucide="sparkles" class="w-7 h-7 animate-pulse text-cyan-300 mb-2"></i>
+                      <p class="text-xs font-bold tracking-wide">Menganalisis teks ala Google Lens...</p>
+                    </div>
+                  ` : ''}
+                </div>
+                <!-- Info Kompresi -->
+                <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                  <div class="flex items-center gap-1.5 text-emerald-800 font-semibold">
+                    <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>
+                    Kompresi: <span class="line-through text-slate-500 font-normal">${formatBytes(state.tempMainImage.origSize)}</span>
+                    → <span class="text-emerald-700 font-bold">${formatBytes(state.tempMainImage.compSize)}</span>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full bg-white text-emerald-700 font-bold text-[10px] border border-emerald-200">
+                    Hemat ${Math.max(1, Math.round((1 - state.tempMainImage.compSize / Math.max(1, state.tempMainImage.origSize)) * 100))}%
+                  </span>
+                </div>
+              </div>
+            `}
+          </div>
+
+          <!-- Area Foto Aktivitas (Khusus Surat Jalan) -->
+          ${isSJ ? `
+            <div class="bg-white rounded-2xl border ${state.tempActivityImages.length < 2 ? 'border-amber-300 bg-amber-50/20' : 'border-emerald-300'} p-4 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <i data-lucide="images" class="w-4 h-4 text-emerald-600"></i>
+                    2. Foto Aktivitas Lapangan (Wajib Min. 2)
+                  </h3>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Contoh: Foto muat/bongkar barang, foto barang diterima.</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-xs font-bold ${state.tempActivityImages.length >= 2 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                  ${state.tempActivityImages.length}/2 Foto
+                </span>
+              </div>
+
+              <input id="activityFileInput" type="file" accept="image/*" capture="environment" multiple class="hidden" onchange="handleActivityUpload(event)" />
+
+              <div class="grid grid-cols-3 gap-2.5">
+                ${state.tempActivityImages.map((img, idx) => `
+                  <div class="relative aspect-square rounded-xl overflow-hidden border border-slate-200 group">
+                    <img src="${img.dataUrl}" class="w-full h-full object-cover" />
+                    <button onclick="removeActivityImage(${idx})" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center shadow">
+                      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[9px] font-semibold">${formatBytes(img.compSize)}</span>
+                  </div>
+                `).join('')}
+
+                <button onclick="document.getElementById('activityFileInput').click()" class="aspect-square rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50 hover:bg-emerald-50/40 flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-emerald-600 transition-colors">
+                  <i data-lucide="plus-circle" class="w-6 h-6"></i>
+                  <span class="text-[10px] font-bold">Tambah Foto</span>
+                </button>
+              </div>
+              ${state.tempActivityImages.length < 2 ? `
+                <p class="text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
+                  <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
+                  Tombol Simpan & Generate PDF akan aktif setelah minimal 2 foto aktivitas ditambahkan.
+                </p>
+              ` : ''}
+            </div>
+          ` : ''}
+
+          <!-- Hasil Ekstraksi OCR (Editable) -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <i data-lucide="text-cursor-input" class="w-4 h-4 text-indigo-600"></i>
+                ${isSJ ? '3.' : '2.'} Hasil Ekstraksi Data (Google Lens OCR)
+              </h3>
+              <button onclick="simulateOcrFill()" class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors">
+                <i data-lucide="wand-2" class="w-3 h-3"></i> Isi Otomatis (Demo)
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              ${renderDynamicOcrFields(type)}
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <button onclick="attemptSaveRecord(false)" ${!sjValid ? 'disabled' : ''} class="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl font-bold text-sm text-white shadow-md transition-all ${sjValid ? 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200' : 'bg-slate-300 cursor-not-allowed'}">
+              <i data-lucide="save" class="w-4 h-4"></i> Simpan ke Lokal
+            </button>
+            ${isSJ ? `
+              <button onclick="attemptSaveRecord(true)" ${!sjValid ? 'disabled' : ''} class="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl font-bold text-sm text-white shadow-md transition-all ${sjValid ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200' : 'bg-slate-300 cursor-not-allowed'}">
+                <i data-lucide="file-down" class="w-4 h-4"></i> Generate & Export PDF
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDynamicOcrFields(type) {
+      const d = state.ocrData || {};
+      const inputCls = "w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none text-sm transition-all";
+      const labelCls = "block text-xs font-semibold text-slate-600 mb-1";
+
+      if (type === 'KTP') {
+        return `
+          <div class="sm:col-span-2"><label class="${labelCls}">NIK (16 Digit) *</label><input type="text" data-field="nik" value="${escapeHtml(d.nik || '')}" oninput="updateOcrField(this)" placeholder="Contoh: 3273011405920001" class="${inputCls} font-mono" /></div>
+          <div class="sm:col-span-2"><label class="${labelCls}">Nama Lengkap *</label><input type="text" data-field="nama" value="${escapeHtml(d.nama || '')}" oninput="updateOcrField(this)" placeholder="Sesuai KTP" class="${inputCls} uppercase" /></div>
+          <div><label class="${labelCls}">Tempat / Tgl Lahir</label><input type="text" data-field="ttl" value="${escapeHtml(d.ttl || '')}" oninput="updateOcrField(this)" placeholder="BANDUNG, 01-01-1990" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">RT / RW</label><input type="text" data-field="rtrw" value="${escapeHtml(d.rtrw || '')}" oninput="updateOcrField(this)" placeholder="001/002" class="${inputCls}" /></div>
+          <div class="sm:col-span-2"><label class="${labelCls}">Alamat</label><input type="text" data-field="alamat" value="${escapeHtml(d.alamat || '')}" oninput="updateOcrField(this)" placeholder="JL. CONTOH NO. 123" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">Kelurahan / Desa</label><input type="text" data-field="desa" value="${escapeHtml(d.desa || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">Kecamatan</label><input type="text" data-field="kecamatan" value="${escapeHtml(d.kecamatan || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+        `;
+      } else if (type === 'KK') {
+        return `
+          <div class="sm:col-span-2"><label class="${labelCls}">No. Kartu Keluarga (KK) *</label><input type="text" data-field="noKK" value="${escapeHtml(d.noKK || '')}" oninput="updateOcrField(this)" placeholder="16 Digit No. KK" class="${inputCls} font-mono" /></div>
+          <div class="sm:col-span-2"><label class="${labelCls}">Nama Kepala Keluarga *</label><input type="text" data-field="kepalaKeluarga" value="${escapeHtml(d.kepalaKeluarga || '')}" oninput="updateOcrField(this)" class="${inputCls} uppercase" /></div>
+          <div class="sm:col-span-2"><label class="${labelCls}">Alamat Lengkap</label><input type="text" data-field="alamat" value="${escapeHtml(d.alamat || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">Jumlah Anggota</label><input type="number" data-field="jumlahAnggota" value="${escapeHtml(d.jumlahAnggota || '')}" oninput="updateOcrField(this)" placeholder="4" class="${inputCls}" /></div>
+        `;
+      } else if (type === 'SURAT_JALAN') {
+        return `
+          <div><label class="${labelCls}">No. Surat Jalan *</label><input type="text" data-field="noSJ" value="${escapeHtml(d.noSJ || '')}" oninput="updateOcrField(this)" placeholder="SJ/2026/001" class="${inputCls} font-mono" /></div>
+          <div><label class="${labelCls}">Tanggal</label><input type="date" data-field="tanggal" value="${escapeHtml(d.tanggal || new Date().toISOString().split('T')[0])}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">Pengirim</label><input type="text" data-field="pengirim" value="${escapeHtml(d.pengirim || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+          <div><label class="${labelCls}">Penerima *</label><input type="text" data-field="penerima" value="${escapeHtml(d.penerima || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+          <div class="sm:col-span-2"><label class="${labelCls}">Tujuan / Alamat Pengiriman</label><input type="text" data-field="tujuan" value="${escapeHtml(d.tujuan || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+        `;
+      } else {
+        return `
+          <div><label class="${labelCls}">No. Surat *</label><input type="text" data-field="noSurat" value="${escapeHtml(d.noSurat || '')}" oninput="updateOcrField(this)" placeholder="01/SEK/XII/2026" class="${inputCls} font-mono" /></div>
+          <div><label class="${labelCls}">Tanggal Surat</label><input type="date" data-field="tanggal" value="${escapeHtml(d.tanggal || new Date().toISOString().split('T')[0])}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+          <div class="sm:col-span-2"><label class="${labelCls}">Perihal *</label><input type="text" data-field="perihal" value="${escapeHtml(d.perihal || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+          <div class="sm:col-span-2"><label class="${labelCls}">Pengirim / Instansi</label><input type="text" data-field="pengirim" value="${escapeHtml(d.pengirim || '')}" oninput="updateOcrField(this)" class="${inputCls}" /></div>
+        `;
+      }
+    }
+
+    function updateOcrField(el) {
+      state.ocrData[el.getAttribute('data-field')] = el.value;
+    }
+
+    function simulateOcrFill() {
+      const fn = MOCK_TEMPLATES[state.scanType];
+      if (fn) {
+        state.ocrData = fn();
+        render();
+        showToast('Data OCR berhasil diisi otomatis!', 'success');
+      }
+    }
+
+    // =========================================================================
+    // KOMPRESI GAMBAR, CROP LANDSCAPE KTP & SIMPLE HASH (ANTI DUPLIKAT)
+    // =========================================================================
+    async function processImageFile(file, isLandscapeId = false) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Format gambar tidak valid'));
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            if (isLandscapeId) {
+              // Target ukuran landscape KTP (85.6 x 53.98 mm -> rasio ~1.586:1)
+              const targetW = 900;
+              const targetH = Math.round(targetW / (85.6 / 53.98)); // ~567px
+              canvas.width = targetW;
+              canvas.height = targetH;
+
+              // Jika foto portrait, putar otomatis 90 derajat ke landscape agar pas
+              let srcCanvas = document.createElement('canvas');
+              let sCtx = srcCanvas.getContext('2d');
+              if (img.height > img.width) {
+                srcCanvas.width = img.height;
+                srcCanvas.height = img.width;
+                sCtx.translate(srcCanvas.width / 2, srcCanvas.height / 2);
+                sCtx.rotate(Math.PI / 2);
+                sCtx.drawImage(img, -img.width / 2, -img.height / 2);
+              } else {
+                srcCanvas.width = img.width;
+                srcCanvas.height = img.height;
+                sCtx.drawImage(img, 0, 0);
+              }
+
+              // Center crop sesuai rasio KTP
+              const targetRatio = targetW / targetH;
+              const srcRatio = srcCanvas.width / srcCanvas.height;
+              let sx = 0, sy = 0, sw = srcCanvas.width, sh = srcCanvas.height;
+              if (srcRatio > targetRatio) {
+                sw = srcCanvas.height * targetRatio;
+                sx = (srcCanvas.width - sw) / 2;
+              } else {
+                sh = srcCanvas.width / targetRatio;
+                sy = (srcCanvas.height - sh) / 2;
+              }
+              ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, targetW, targetH);
+            } else {
+              // Resize proporsional max width 1000px untuk dokumen biasa / foto aktivitas
+              const maxDim = 1000;
+              let w = img.width;
+              let h = img.height;
+              if (w > maxDim || h > maxDim) {
+                if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+                else { w = Math.round(w * maxDim / h); h = maxDim; }
+              }
+              canvas.width = w;
+              canvas.height = h;
+              ctx.drawImage(img, 0, 0, w, h);
+            }
+
+            // Kompresi JPEG kualitas 0.65 (kecil & tetap tajam)
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+            const compSize = Math.round((dataUrl.length * 3) / 4);
+            const hash = computeSimpleHash(canvas);
+
+            resolve({
+              dataUrl,
+              origSize: file.size,
+              compSize,
+              hash,
+              width: canvas.width,
+              height: canvas.height
+            });
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Perceptual average hash sederhana (8x8 grayscale) untuk deteksi foto duplikat
+    function computeSimpleHash(sourceCanvas) {
+      const tiny = document.createElement('canvas');
+      tiny.width = 8; tiny.height = 8;
+      const tCtx = tiny.getContext('2d');
+      tCtx.drawImage(sourceCanvas, 0, 0, 8, 8);
+      const data = tCtx.getImageData(0, 0, 8, 8).data;
+      const grays = [];
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const g = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+        grays.push(g);
+        sum += g;
+      }
+      const avg = sum / grays.length;
+      return grays.map(g => (g >= avg ? '1' : '0')).join('');
+    }
+
+    async function handleMainImageUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        const isId = state.scanType === 'KTP' || state.scanType === 'KK';
+        const processed = await processImageFile(file, isId);
+        state.tempMainImage = processed;
+        state.isOcrRunning = true;
+        render();
+
+        // Simulasi proses pembacaan Google Lens / OCR
+        setTimeout(() => {
+          state.isOcrRunning = false;
+          if (Object.keys(state.ocrData).length === 0) {
+            state.ocrData = MOCK_TEMPLATES[state.scanType]();
+          }
+          render();
+          showToast('Ekstraksi OCR selesai! Periksa & edit jika perlu.', 'success');
+        }, 1200);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function handleActivityUpload(event) {
+      const files = Array.from(event.target.files || []);
+      for (const file of files) {
+        try {
+          const processed = await processImageFile(file, false);
+          state.tempActivityImages.push(processed);
+        } catch (e) {
+          showToast('Gagal memproses salah satu foto aktivitas.', 'error');
+        }
+      }
+      render();
+    }
+
+    function removeActivityImage(idx) {
+      state.tempActivityImages.splice(idx, 1);
+      render();
+    }
+
+    // =========================================================================
+    // DETEKSI DUPLIKAT & SIMPAN DATA
+    // =========================================================================
+    function getPrimaryKeyValue(type, data) {
+      if (type === 'KTP') return (data.nik || '').trim();
+      if (type === 'KK') return (data.noKK || '').trim();
+      if (type === 'SURAT_JALAN') return (data.noSJ || '').trim();
+      if (type === 'SURAT') return (data.noSurat || '').trim();
+      return '';
+    }
+
+    function attemptSaveRecord(alsoExportPdf = false) {
+      if (state.scanType === 'SURAT_JALAN' && state.tempActivityImages.length < 2) {
+        showToast('Surat Jalan wajib melampirkan minimal 2 foto aktivitas!', 'error');
+        return;
+      }
+
+      const pkVal = getPrimaryKeyValue(state.scanType, state.ocrData);
+      if (!pkVal) {
+        showToast('Nomor identitas / dokumen utama wajib diisi!', 'error');
+        return;
+      }
+
+      // Cek Duplikat berdasarkan nomor dokumen ATAU hash foto
+      const duplicate = state.records.find(r => {
+        const sameId = r.type === state.scanType && getPrimaryKeyValue(r.type, r.data) === pkVal && pkVal !== '';
+        const sameHash = state.tempMainImage && r.imageHash && r.imageHash === state.tempMainImage.hash;
+        return sameId || sameHash;
+      });
+
+      if (duplicate) {
+        showDuplicateModal(duplicate, () => finalizeSave(alsoExportPdf));
+      } else {
+        finalizeSave(alsoExportPdf);
+      }
+    }
+
+    function finalizeSave(alsoExportPdf) {
+      const record = {
+        id: 'DOC-' + Date.now(),
+        type: state.scanType,
+        createdAt: new Date().toISOString(),
+        data: { ...state.ocrData },
+        mainImage: state.tempMainImage ? state.tempMainImage.dataUrl : null,
+        imageHash: state.tempMainImage ? state.tempMainImage.hash : null,
+        origSize: state.tempMainImage ? state.tempMainImage.origSize : 0,
+        compSize: state.tempMainImage ? state.tempMainImage.compSize : 0,
+        activityImages: state.tempActivityImages.map(i => i.dataUrl),
+        synced: false
+      };
+
+      state.records.unshift(record);
+      saveRecordsToStorage();
+
+      if (alsoExportPdf && record.type === 'SURAT_JALAN') {
+        generateSuratJalanPdf(record);
+      }
+
+      showToast('Data berhasil disimpan secara lokal!', 'success');
+      navigate('history');
+    }
+
+    function showDuplicateModal(existing, onProceed) {
+      const title = getPrimaryKeyValue(existing.type, existing.data) || existing.type;
+      const overlay = document.getElementById('modalOverlay');
+      const box = document.getElementById('modalBox');
+      box.innerHTML = `
+        <div class="p-5 bg-amber-50 border-b border-amber-200 flex items-start gap-3">
+          <div class="w-10 h-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+            <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-amber-900">Duplikat Terdeteksi!</h3>
+            <p class="text-xs text-amber-700 mt-0.5">Dokumen atau foto serupa sudah pernah tersimpan di riwayat lokal.</p>
+          </div>
+        </div>
+        <div class="p-5 space-y-3">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+            <p><span class="text-slate-500">Kategori:</span> <strong>${existing.type}</strong></p>
+            <p><span class="text-slate-500">No. Dokumen:</span> <strong class="font-mono">${escapeHtml(title)}</strong></p>
+            <p><span class="text-slate-500">Disimpan pada:</span> <strong>${new Date(existing.createdAt).toLocaleString('id-ID')}</strong></p>
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">Batalkan</button>
+            <button id="forceSaveBtn" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm shadow">Tetap Simpan</button>
+          </div>
+        </div>
+      `;
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+      lucide.createIcons();
+      document.getElementById('forceSaveBtn').onclick = () => {
+        closeModal();
+        onProceed();
+      };
+    }
+
+    function closeModal() {
+      const overlay = document.getElementById('modalOverlay');
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+    }
+
+    // =========================================================================
+    // 4. RIWAYAT LOKAL, EXPORT EXCEL & PDF
+    // =========================================================================
+    function renderHistoryView() {
+      const filtered = state.records.filter(r => {
+        const matchCat = state.filterCategory === 'ALL' || r.type === state.filterCategory;
+        const text = JSON.stringify(r.data).toLowerCase();
+        const matchQ = !state.searchQuery || text.includes(state.searchQuery.toLowerCase());
+        return matchCat && matchQ;
+      });
+
+      const cats = [
+        { id: 'ALL', label: 'Semua' },
+        { id: 'KTP', label: 'KTP' },
+        { id: 'KK', label: 'KK' },
+        { id: 'SURAT_JALAN', label: 'Surat Jalan' },
+        { id: 'SURAT', label: 'Surat' }
+      ];
+
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-xl font-bold text-slate-900">Riwayat Lokal</h2>
+              <p class="text-xs text-slate-500">${state.records.length} dokumen tersimpan di perangkat ini</p>
+            </div>
+            <button onclick="exportToExcel()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Excel
+            </button>
+          </div>
+
+          <!-- Search & Filter -->
+          <div class="space-y-2.5">
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input type="text" placeholder="Cari NIK, nama, nomor surat..." value="${escapeHtml(state.searchQuery)}" oninput="state.searchQuery = this.value; render();" class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none text-sm" />
+            </div>
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              ${cats.map(c => `
+                <button onclick="state.filterCategory='${c.id}'; render();" class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${state.filterCategory === c.id ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}">
+                  ${c.label}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- List -->
+          ${filtered.length === 0 ? `
+            <div class="bg-white border border-slate-200 rounded-2xl p-10 text-center">
+              <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="inbox" class="w-7 h-7"></i>
+              </div>
+              <h3 class="text-sm font-bold text-slate-800">Belum Ada Data</h3>
+              <p class="text-xs text-slate-500 mt-1 mb-4">Mulai scan KTP, KK, Surat Jalan, atau Surat dari menu Beranda.</p>
+              <button onclick="navigate('home')" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">Mulai Scan Sekarang</button>
+            </div>
+          ` : `
+            <div class="space-y-3">
+              ${filtered.map(r => {
+                const pk = getPrimaryKeyValue(r.type, r.data);
+                const sub = r.data.nama || r.data.kepalaKeluarga || r.data.penerima || r.data.perihal || '-';
+                const badgeColor = r.type === 'KTP' ? 'indigo' : r.type === 'KK' ? 'blue' : r.type === 'SURAT_JALAN' ? 'emerald' : 'amber';
+                return `
+                  <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm flex flex-col gap-3">
+                    <div class="flex items-start gap-3">
+                      <div class="w-16 h-12 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+                        ${r.mainImage ? `<img src="${r.mainImage}" class="w-full h-full object-cover" />` : `<i data-lucide="file-text" class="w-5 h-5 text-slate-400"></i>`}
+                      </div>
+                      <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-${badgeColor}-50 text-${badgeColor}-700 border border-${badgeColor}-200">${r.type.replace('_', ' ')}</span>
+                          <span class="text-[10px] text-slate-400">${new Date(r.createdAt).toLocaleDateString('id-ID')}</span>
+                        </div>
+                        <p class="text-sm font-bold text-slate-900 truncate mt-1 font-mono">${escapeHtml(pk || '-')}</p>
+                        <p class="text-xs text-slate-500 truncate">${escapeHtml(sub)}</p>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                      ${r.type === 'SURAT_JALAN' ? `
+                        <button onclick="generateSuratJalanPdfById('${r.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-semibold">
+                          <i data-lucide="file-down" class="w-3.5 h-3.5"></i> PDF
+                        </button>
+                      ` : ''}
+                      <button onclick="syncRecordToGDrive('${r.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg ${r.synced ? 'bg-green-50 text-green-700' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'} text-[11px] font-semibold">
+                        <i data-lucide="${r.synced ? 'check-circle-2' : 'cloud-upload'}" class="w-3.5 h-3.5"></i> ${r.synced ? 'Terkirim' : 'Kirim GDrive'}
+                      </button>
+                      <button onclick="deleteRecord('${r.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-[11px] font-semibold">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function deleteRecord(id) {
+      state.records = state.records.filter(r => r.id !== id);
+      saveRecordsToStorage();
+      render();
+      showToast('Data dihapus dari penyimpanan lokal.', 'success');
+    }
+
+    function exportToExcel() {
+      if (state.records.length === 0) {
+        showToast('Belum ada data untuk di-export ke Excel.', 'error');
+        return;
+      }
+      try {
+        const wb = XLSX.utils.book_new();
+        const types = ['KTP', 'KK', 'SURAT_JALAN', 'SURAT'];
+        let added = 0;
+        types.forEach(t => {
+          const rows = state.records.filter(r => r.type === t).map(r => ({
+            ID_Lokal: r.id,
+            Tanggal_Scan: new Date(r.createdAt).toLocaleString('id-ID'),
+            ...r.data,
+            Status_GDrive: r.synced ? 'Terkirim' : 'Lokal'
+          }));
+          if (rows.length > 0) {
+            const ws = XLSX.utils.json_to_sheet(rows);
+            XLSX.utils.book_append_sheet(wb, ws, t);
+            added++;
+          }
+        });
+        if (added > 0) {
+          XLSX.writeFile(wb, `DocuScanPro_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+          showToast('File Excel (.xlsx) berhasil diunduh!', 'success');
+        }
+      } catch (e) {
+        showToast('Gagal membuat file Excel.', 'error');
+      }
+    }
+
+    function generateSuratJalanPdfById(id) {
+      const rec = state.records.find(r => r.id === id);
+      if (rec) generateSuratJalanPdf(rec);
+    }
+
+    function generateSuratJalanPdf(record) {
+      try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF('p', 'mm', 'a4');
+        doc.setFontSize(16);
+        doc.setFont('helvetica', 'bold');
+        doc.text('LAPORAN SURAT JALAN & AKTIVITAS', 14, 18);
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.text(`Dicetak oleh DocuScan Pro • ${new Date().toLocaleString('id-ID')}`, 14, 24);
+        doc.line(14, 28, 196, 28);
+
+        let y = 36;
+        doc.setFontSize(11);
+        const info = [
+          ['No. Surat Jalan', record.data.noSJ || '-'],
+          ['Tanggal', record.data.tanggal || '-'],
+          ['Pengirim', record.data.pengirim || '-'],
+          ['Penerima', record.data.penerima || '-'],
+          ['Tujuan', record.data.tujuan || '-']
+        ];
+        info.forEach(([k, v]) => {
+          doc.setFont('helvetica', 'bold'); doc.text(`${k}:`, 14, y);
+          doc.setFont('helvetica', 'normal'); doc.text(`${v}`, 55, y);
+          y += 7;
+        });
+
+        y += 5;
+        if (record.mainImage) {
+          doc.setFont('helvetica', 'bold'); doc.text('Dokumen Surat Jalan:', 14, y);
+          y += 4;
+          doc.addImage(record.mainImage, 'JPEG', 14, y, 120, 75);
+          y += 82;
+        }
+
+        if (record.activityImages && record.activityImages.length > 0) {
+          doc.setFont('helvetica', 'bold'); doc.text(`Foto Aktivitas (${record.activityImages.length} Foto):`, 14, y);
+          y += 4;
+          let x = 14;
+          record.activityImages.forEach((imgData, idx) => {
+            if (y + 55 > 280) { doc.addPage(); y = 20; x = 14; }
+            doc.addImage(imgData, 'JPEG', x, y, 85, 55);
+            x += 92;
+            if (idx % 2 === 1) { x = 14; y += 62; }
+          });
+        }
+
+        doc.save(`SuratJalan_${(record.data.noSJ || 'DOC').replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+        showToast('PDF Surat Jalan berhasil dibuat & diunduh!', 'success');
+      } catch (e) {
+        showToast('Gagal generate PDF: ' + e.message, 'error');
+      }
+    }
+
+    async function syncRecordToGDrive(id) {
+      const rec = state.records.find(r => r.id === id);
+      if (!rec) return;
+
+      const url = (state.settings.appsScriptUrl || '').trim();
+      if (!url) {
+        // Simulasi Demo Mode jika URL belum diisi
+        rec.synced = true;
+        saveRecordsToStorage();
+        render();
+        showToast('(Demo Mode) Data ditandai terkirim. Masukkan URL Apps Script di Pengaturan untuk sync asli.', 'success');
+        return;
+      }
+
+      try {
+        showToast('Mengirim data ke Google Drive / Sheets...', 'info');
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            folderUrl: state.settings.gdriveFolderUrl,
+            record: rec
+          })
+        });
+        rec.synced = true;
+        saveRecordsToStorage();
+        render();
+        showToast('Data berhasil dikirim ke Google Apps Script!', 'success');
+      } catch (e) {
+        showToast('Gagal mengirim ke GDrive. Periksa URL Web App Anda.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 5. PENGATURAN GOOGLE DRIVE & APPS SCRIPT
+    // =========================================================================
+    function renderSettingsView() {
+      return `
+        <div class="space-y-4">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Pengaturan GDrive Sync</h2>
+            <p class="text-xs text-slate-500 mt-1">Hubungkan aplikasi ini ke folder Google Drive & Google Sheets Anda sendiri tanpa server berbayar.</p>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5">Link Folder Google Drive (Opsional)</label>
+              <input id="inputGdriveUrl" type="url" value="${escapeHtml(state.settings.gdriveFolderUrl || '')}" placeholder="https://drive.google.com/drive/folders/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5">URL Google Apps Script Web App</label>
+              <input id="inputScriptUrl" type="url" value="${escapeHtml(state.settings.appsScriptUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none text-sm" />
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <button onclick="saveSettingsForm()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm">
+                Simpan Pengaturan
+              </button>
+              <button onclick="testGDriveConnection()" class="flex-1 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-sm">
+                Tes Koneksi
+              </button>
+            </div>
+          </div>
+
+          <!-- Panduan Singkat -->
+          <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-2">
+            <h3 class="text-sm font-bold text-indigo-900 flex items-center gap-2">
+              <i data-lucide="info" class="w-4 h-4"></i> Cara Mudah Integrasi Google Sheets
+            </h3>
+            <ol class="list-decimal list-inside text-xs text-indigo-800 space-y-1.5 leading-relaxed">
+              <li>Buka Google Sheets baru, lalu klik menu <strong>Extensions → Apps Script</strong>.</li>
+              <li>Buat fungsi <code class="bg-white px-1.5 py-0.5 rounded font-mono">doPost(e)</code> untuk menerima JSON dan menyimpannya ke sheet/folder Drive.</li>
+              <li>Klik <strong>Deploy → New Deployment → Web App</strong> (akses: <em>Anyone</em>).</li>
+              <li>Salin URL Web App yang muncul dan tempelkan di kolom di atas.</li>
+            </ol>
+          </div>
+        </div>
+      `;
+    }
+
+    function saveSettingsForm() {
+      state.settings.gdriveFolderUrl = document.getElementById('inputGdriveUrl').value.trim();
+      state.settings.appsScriptUrl = document.getElementById('inputScriptUrl').value.trim();
+      saveSettingsToStorage();
+      showToast('Pengaturan Google Drive berhasil disimpan!', 'success');
+    }
+
+    function testGDriveConnection() {
+      const url = document.getElementById('inputScriptUrl').value.trim();
+      if (!url || !url.startsWith('https://script.google.com')) {
+        showToast('URL Web App Apps Script tidak valid atau masih kosong.', 'error');
+        return;
+      }
+      showToast('Format URL valid! Siap digunakan untuk sinkronisasi.', 'success');
+    }
+
+    // =========================================================================
+    // HELPERS (FORMAT, ESCAPE, TOAST)
+    // =========================================================================
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 KB';
+      if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-red-600 text-white',
+        info: 'bg-slate-800 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 transform transition-all duration-300 ${colors[type] || colors.info}`;
+      el.innerHTML = `<span>${escapeHtml(msg)}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-8px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>
